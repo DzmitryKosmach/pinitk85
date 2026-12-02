@@ -155,7 +155,7 @@
 	Картинка товара <b class="red">*</b>:<br>
 	<?php if($init['_img_ext']) { ?>
 		<a href="<?php echo Config::pathRel('images') . Catalog_Items::$imagePath . $init['id']; ?>.<?php echo $init['_img_ext']; ?>" target="_blank" onclick="return hs.expand(this)">
-			<img src="<?php echo Config::pathRel('images') . Catalog_Items::$imagePath . $init['id']; ?>_80x60_1.<?php echo $init['_img_ext']; ?>" width="80" height="60" alt="" style="border: 1px solid #CCC">
+			<img src="<?php echo Config::pathRel('images') . Catalog_Items::$imagePath . $init['id']; ?>.<?php echo $init['_img_ext']; ?>" width="80" height="60" alt="" style="border: 1px solid #CCC">
 		</a><br>
 	<?php } ?>
 	<input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/*"><br>

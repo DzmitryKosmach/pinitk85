@@ -39,6 +39,28 @@ function getHomeUrl() {
     return '/';
 }
 
+// Функция для проверки, ведёт ли ссылка на текущую страницу
+// (используется в меню, чтобы не выводить активную ссылку на страницу, где уже находишься)
+function isCurrentPage($url) {
+    static $currentPath = null;
+
+    if ($currentPath === null) {
+        $currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+
+        // Убираем подпапку локальной разработки (например, /pinitk85/)
+        if (preg_match('#^/([^/]+)/index\.php#', $_SERVER['SCRIPT_NAME'] ?? '', $matches)) {
+            $currentPath = preg_replace('#^/' . preg_quote($matches[1], '#') . '(/|$)#', '/', $currentPath);
+        }
+
+        // Без query string, слэшей по краям и в нижнем регистре
+        $currentPath = mb_strtolower(trim($currentPath, '/'));
+    }
+
+    $urlPath = (string)parse_url($url, PHP_URL_PATH);
+
+    return mb_strtolower(trim($urlPath, '/')) === $currentPath;
+}
+
 //ob_start();
 ?>
 
@@ -418,20 +440,18 @@ function getHomeUrl() {
                         <div class="flex align-middle gap-2">
 
                             <?php
-// Определяем, находимся ли мы на главной странице каталога
-// Нормализуем URI: убираем query string и trailing slash для точного сравнения
-$currentPath = trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
-$isCatalogRoot = ($currentPath === 'catalog');
-
 // Формируем динамическую ссылку:
 // Если есть переменная категории ($catInf) - ссылка ведет в эту категорию
 // Иначе используется стандартный URL каталога через хелпер Url::a
 $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']) : Url::a('catalog');
+
+// Если ссылка ведёт на текущую страницу (/catalog/ или текущую категорию) - она неактивна
+$isCatalogLinkCurrent = isCurrentPage($dynamicCatalogLink);
 ?>
 
-                            <?php if ($isCatalogRoot): ?>
-                            <!-- На странице /catalog/ ссылка неактивна -->
-                            <span class="inline-block catalog-main-link cursor-default select-none opacity-90">Каталог</span>
+                            <?php if ($isCatalogLinkCurrent): ?>
+                            <!-- На странице, куда ведёт ссылка, она неактивна -->
+                            <span aria-current="page" class="inline-block catalog-main-link cursor-default select-none opacity-90">Каталог</span>
                             <?php else: ?>
                             <!-- На остальных страницах ссылка динамическая -->
                             <a href="<?php echo $dynamicCatalogLink; ?>" class="inline-block catalog-main-link hover:underline">Каталог</a>
@@ -460,44 +480,78 @@ $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']
                           $catIds[] = $c2['id'];
                         }
                       }
+
+                      // Ссылка на категорию, где мы уже находимся, выводится неактивной
+                      $catUrl = Catalog_Categories::a($c['id']);
+                      $isCurrentCat = isCurrentPage($catUrl);
                     ?>
                                     <li class="relative hover:bg-primary-50 group/l2">
-                                        <a href="<?php echo Catalog_Categories::a($c['id']); ?>"
+                                        <?php if ($isCurrentCat): ?>
+                                        <span aria-current="page" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100 cursor-default">
+                                        <?php else: ?>
+                                        <a href="<?php echo $catUrl; ?>"
                                            class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                                        <?php endif; ?>
                                             <?php echo htmlspecialchars($c['name']); ?>
                                             <?php if (is_array($c['sub']) && count($c['sub'])): ?>
                                             <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                                             </svg>
                                             <?php endif; ?>
+                                        <?php if ($isCurrentCat): ?>
+                                        </span>
+                                        <?php else: ?>
                                         </a>
+                                        <?php endif; ?>
 
                                         <?php if (is_array($c['sub']) && count($c['sub'])): ?>
                                         <!-- Подменю 2 уровня -->
                                         <ul
                                             class="absolute top-0 w-42 xs2:w-52 md:w-64 bg-white border border-gray-200 rounded-md shadow-lg opacity-0 invisible group-hover/l2:opacity-100 group-hover/l2:visible transition-all duration-200 z-50 xs:left-full xs:left-48 md:left-24 left-20 -mt-12">
                                             <?php foreach ($c['sub'] as $c2): ?>
+                                            <?php
+                                                $catUrl2 = Catalog_Categories::a($c2['id']);
+                                                $isCurrentCat2 = isCurrentPage($catUrl2);
+                                            ?>
                                             <li class="relative hover:bg-primary-50 group/l3">
-                                                <a href="<?php echo Catalog_Categories::a($c2['id']); ?>"
-                                                   class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                                                <?php if ($isCurrentCat2): ?>
+                                                <span aria-current="page" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100 cursor-default">
+                                                <?php else: ?>
+                                                <a href="<?php echo $catUrl2; ?>" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                                                <?php endif; ?>
                                                     <?php echo htmlspecialchars($c2['name']); ?>
                                                     <?php if (is_array($c2['sub']) && count($c2['sub'])): ?>
                                                     <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                                                     </svg>
                                                     <?php endif; ?>
+                                                <?php if ($isCurrentCat2): ?>
+                                                </span>
+                                                <?php else: ?>
                                                 </a>
+                                                <?php endif; ?>
 
                                                 <?php if (is_array($c2['sub']) && count($c2['sub'])): ?>
                                                 <!-- Подменю 3 уровня -->
                                                 <ul
                                                     class="absolute left-full top-0 w-64 bg-white border border-gray-200 rounded-md shadow-lg opacity-0 invisible group-hover/l3:opacity-100 group-hover/l3:visible transition-all duration-200 z-50">
                                                     <?php foreach ($c2['sub'] as $c3): ?>
+                                                    <?php
+                                                        $catUrl3 = Catalog_Categories::a($c3['id']);
+                                                        $isCurrentCat3 = isCurrentPage($catUrl3);
+                                                    ?>
                                                     <li>
-                                                        <a href="<?php echo Catalog_Categories::a($c3['id']); ?>"
-                                                           class="block px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 border-b border-gray-100">
+                                                        <?php if ($isCurrentCat3): ?>
+                                                        <span aria-current="page" class="block px-4 py-2 text-gray-700 border-b border-gray-100 cursor-default">
+                                                        <?php else: ?>
+                                                        <a href="<?php echo $catUrl3; ?>" class="block px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 border-b border-gray-100">
+                                                        <?php endif; ?>
                                                             <?php echo htmlspecialchars($c3['name']); ?>
+                                                        <?php if ($isCurrentCat3): ?>
+                                                        </span>
+                                                        <?php else: ?>
                                                         </a>
+                                                        <?php endif; ?>
                                                     </li>
                                                     <?php endforeach; ?>
                                                 </ul>
@@ -871,23 +925,21 @@ $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']
         <div class="relative group catalog-dropdown-container" id="catalog-container">
             <!-- Кнопка -->
             <?php
-                // Определяем, находимся ли мы на главной странице каталога
-                // Нормализуем URI: убираем query string и trailing slash для точного сравнения
-                $currentPath = trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
-                $isCatalogRoot = ($currentPath === 'catalog');
-
                 // Формируем динамическую ссылку:
                 // Если есть переменная категории ($catInf) - ссылка ведет в эту категорию
                 // Иначе используется стандартный URL каталога через хелпер Url::a
                 $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']) : Url::a('catalog');
+
+                // Если ссылка ведёт на текущую страницу (/catalog/ или текущую категорию) - она неактивна
+                $isCatalogLinkCurrent = isCurrentPage($dynamicCatalogLink);
             ?>
 
             <div
                 class="flex flex-1 h-full items-center gap-2 px-2 sm:px-6 md:px-8 py-2 sm:gap-4 bg-primary text-white text-base hover:bg-primary-dark transition duration-200 w-fit rounded-tl-lg rounded-bl-lg">
 
-                <?php if ($isCatalogRoot): ?>
-                <!-- На странице /catalog/ ссылка неактивна -->
-                <span class="catalog-main-link cursor-default select-none opacity-90">Каталог</span>
+                <?php if ($isCatalogLinkCurrent): ?>
+                <!-- На странице, куда ведёт ссылка, она неактивна -->
+                <span aria-current="page" class="catalog-main-link cursor-default select-none opacity-90">Каталог</span>
                 <?php else: ?>
                 <!-- На остальных страницах ссылка динамическая -->
                 <a href="<?php echo $dynamicCatalogLink; ?>" class="catalog-main-link hover:underline">Каталог</a>
@@ -912,40 +964,73 @@ $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']
                             $catIds[] = $c2['id'];
                         }
                     }
+
+                    // Ссылка на категорию, где мы уже находимся, выводится неактивной
+                    $catUrl = Catalog_Categories::a($c['id']);
+                    $isCurrentCat = isCurrentPage($catUrl);
                 ?>
                 <li class="relative hover:bg-primary-50 group/l2">
-                    <a href="<?php echo Catalog_Categories::a($c['id']); ?>"
-                       class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                    <?php if ($isCurrentCat): ?>
+                    <span aria-current="page" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100 cursor-default">
+                    <?php else: ?>
+                    <a href="<?php echo $catUrl; ?>" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                    <?php endif; ?>
                         <?php echo htmlspecialchars($c['name']); ?>
                         <?php if (is_array($c['sub']) && count($c['sub'])): ?>
                         <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                         </svg>
                         <?php endif; ?>
+                    <?php if ($isCurrentCat): ?>
+                    </span>
+                    <?php else: ?>
                     </a>
+                    <?php endif; ?>
 
                     <?php if (is_array($c['sub']) && count($c['sub'])): ?>
                     <ul class="absolute top-0 w-42 xs2:w-52 md:w-64 bg-white border border-gray-200 rounded-md shadow-lg opacity-0 invisible group-hover/l2:opacity-100 group-hover/l2:visible transition-all duration-200 z-50 xs:left-full xs:left-48 left-20 -mt-12">
                         <?php foreach ($c['sub'] as $c2): ?>
+                        <?php
+                            $catUrl2 = Catalog_Categories::a($c2['id']);
+                            $isCurrentCat2 = isCurrentPage($catUrl2);
+                        ?>
                         <li class="relative hover:bg-primary-50 group/l3">
-                            <a href="<?php echo Catalog_Categories::a($c2['id']); ?>"
-                               class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                            <?php if ($isCurrentCat2): ?>
+                            <span aria-current="page" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100 cursor-default">
+                            <?php else: ?>
+                            <a href="<?php echo $catUrl2; ?>" class="flex items-center justify-between px-4 py-2 text-gray-700 border-b border-gray-100">
+                            <?php endif; ?>
                                 <?php echo htmlspecialchars($c2['name']); ?>
                                 <?php if (is_array($c2['sub']) && count($c2['sub'])): ?>
                                 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                                 </svg>
                                 <?php endif; ?>
+                            <?php if ($isCurrentCat2): ?>
+                            </span>
+                            <?php else: ?>
                             </a>
+                            <?php endif; ?>
 
                             <?php if (is_array($c2['sub']) && count($c2['sub'])): ?>
                             <ul class="absolute left-full top-0 w-64 bg-white border border-gray-200 rounded-md shadow-lg opacity-0 invisible group-hover/l3:opacity-100 group-hover/l3:visible transition-all duration-200 z-50">
                                 <?php foreach ($c2['sub'] as $c3): ?>
+                                <?php
+                                    $catUrl3 = Catalog_Categories::a($c3['id']);
+                                    $isCurrentCat3 = isCurrentPage($catUrl3);
+                                ?>
                                 <li>
-                                    <a href="<?php echo Catalog_Categories::a($c3['id']); ?>"
-                                       class="block px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 border-b border-gray-100">
+                                    <?php if ($isCurrentCat3): ?>
+                                    <span aria-current="page" class="block px-4 py-2 text-gray-700 border-b border-gray-100 cursor-default">
+                                    <?php else: ?>
+                                    <a href="<?php echo $catUrl3; ?>" class="block px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 border-b border-gray-100">
+                                    <?php endif; ?>
                                         <?php echo htmlspecialchars($c3['name']); ?>
+                                    <?php if ($isCurrentCat3): ?>
+                                    </span>
+                                    <?php else: ?>
                                     </a>
+                                    <?php endif; ?>
                                 </li>
                                 <?php endforeach; ?>
                             </ul>
@@ -1093,7 +1178,8 @@ $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']
                 const level1Items = container.querySelectorAll('#catalog-dropdown > li');
 
                 level1Items.forEach(item => {
-                    const link = item.querySelector(':scope > a');
+                    // Ссылка на текущую категорию выводится неактивным <span>
+                    const link = item.querySelector(':scope > a, :scope > span');
                     const submenu = item.querySelector(':scope > ul');
 
                     if (submenu && link) {
@@ -1492,7 +1578,7 @@ $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']
             aria-label="Заказать обратный звонок"
             aria-description="Нажмите для заказа обратного звонка. Наш менеджер свяжется с вами в ближайшее время."
             role="button"
-            class="flex flex-col items-center justify-center gap-2 px-1 py-2 sm:px-2 sm:py-2 bg-primary text-white text-[12px] sm:text-[12px] font-medium rounded-full sm:rounded-lg shadow-md hover:bg-primary-dark hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-light focus:ring-offset-1 transition-all duration-200 ease-in-out opacity-80 w-10 h-10 max-sm:w-10 max-sm:h-10 sm:w-auto sm:h-auto">
+            class="flex flex-col items-center justify-center gap-2 px-1 py-2 sm:px-2 sm:py-2 bg-primary text-white text-[12px] sm:text-[12px] font-medium rounded-full sm:rounded-lg shadow-md hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-primary-light focus:ring-offset-1 transition-all duration-200 ease-in-out w-10 h-10 max-sm:w-10 max-sm:h-10 sm:w-auto sm:h-auto">
         <!-- Иконка -->
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" class="w-8 h-8" aria-hidden="true">
             <!-- Телефон -->
@@ -1554,7 +1640,7 @@ $dynamicCatalogLink = isset($catInf['id']) ? Catalog_Categories::a($catInf['id']
                                 type="text" name="name" value="" id="wi_name_modal" placeholder="Введите имя" maxlength="100"
                                 required autocomplete="name" />
                             <div style="display:none" aria-hidden="true">
-                                <input type="text" name="last_name" id="last_name_cb" autocomplete="off" maxlength="100" tabindex="-1" />
+                                <input type="text" name="cb_hp" id="cb_hp_modal" value="" autocomplete="new-password" maxlength="100" tabindex="-1" />
                             </div>
                         </div>
                     </div>

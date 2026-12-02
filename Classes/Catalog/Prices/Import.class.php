@@ -1,8 +1,6 @@
 <?php
 
-require 'vendor/autoload.php';
-
-use PhpOffice\PhpSpreadsheet\Reader\Xls;
+require_once _ROOT . '/vendor/autoload.php';
 
 /**
  * Импорт прайсов
@@ -34,9 +32,13 @@ class Catalog_Prices_Import extends Catalog_Prices
             return 'Загрузите файл в формате Excel!';
         }
 
-        $oReader = \PhpOffice\PhpSpreadsheet\IOFactory::load($fileArr['tmp_name']);
+        if (empty($fileArr['tmp_name']) || !is_file($fileArr['tmp_name'])) {
+            return 'Загрузите файл с прайсом!';
+        }
 
-        if (!$oReader) {
+        try {
+            \PhpOffice\PhpSpreadsheet\IOFactory::identify($fileArr['tmp_name']);
+        } catch (\Throwable $e) {
             return 'Загруженный файл не удаётся прочитать как Excel файл! Вероятно, файл был повреждён, либо ваша версия Excel не подходит для импорта прайсов.';
         }
 
@@ -51,8 +53,11 @@ class Catalog_Prices_Import extends Catalog_Prices
      */
     function loadData($file)
     {
+        Catalog_Prices_Export::prepareRuntime();
+
         // Парсим файл
         list($series, $items) = $this->parse($file);
+        MySQL::pingOrReconnect();
 
         // Определяем различия в данных из файала и в БД
         list($updSeries, $updItemsDiscount) = $this->diffSeries($series);
@@ -112,6 +117,9 @@ class Catalog_Prices_Import extends Catalog_Prices
         if (!self::isDataLoaded()) {
             return false;
         }
+
+        Catalog_Prices_Export::prepareRuntime();
+        MySQL::pingOrReconnect();
 
         list($updSeries, $updItems) = $_SESSION[self::SESS_KEY];
         //print_array($updSeries); print_array($updItems); exit;
@@ -264,7 +272,7 @@ class Catalog_Prices_Import extends Catalog_Prices
      */
     protected function parse(string $file): array
     {
-        $oPHPExcel = \PhpOffice\PhpSpreadsheet\IOFactory::load($file);
+        $oPHPExcel = $this->loadSpreadsheet($file);
 
         $sheetNames = $oPHPExcel->getSheetNames();
         if (isset($sheetNames[0])) {
@@ -272,20 +280,23 @@ class Catalog_Prices_Import extends Catalog_Prices
         }
 
         $aSheet = $oPHPExcel->getActiveSheet();
-        $rowsCnt = $aSheet->getHighestRow();
-
-        $highestRow = $aSheet->getHighestDataRow();
+        $highestRow = min((int)$aSheet->getHighestDataRow(), 50000);
         $highestColumn = $aSheet->getHighestDataColumn();
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($highestColumn);
 
-        // Определяем, с какого столбца начинается информация о товарах
+        // Шапка первого блока на первых строках — не сканируем весь лист
         $itemsFirstCol = false;
-        for ($row = 1; $row <= $highestRow; ++$row) {
+        $headerScanRows = min(5, $highestRow);
+        for ($row = 1; $row <= $headerScanRows; ++$row) {
+            $lastIdCol = false;
             for ($col = 1; $col <= $highestColumnIndex; ++$col) {
-                $value = $aSheet->getCell([$col, $row])->getValue();
-                if ($value === self::$fldsSeries[self::FLD_ITEMS_ID]) {
-                    $itemsFirstCol = $col;
+                if ($this->cellText($aSheet, $col, $row) === 'ID') {
+                    $lastIdCol = $col;
                 }
+            }
+            if ($lastIdCol !== false) {
+                $itemsFirstCol = $lastIdCol;
+                break;
             }
         }
 
@@ -294,16 +305,14 @@ class Catalog_Prices_Import extends Catalog_Prices
         $colsItems = [];
 
         for ($col = 1; $col <= $highestColumnIndex; ++$col) {
-            $value = $aSheet->getCell([$col, 1])->getValue();
+            $value = $this->cellText($aSheet, $col, 1);
 
             if ($itemsFirstCol === false || $col < $itemsFirstCol) {
-                // Левая половина (с сериями)
                 $fld = array_search($value, self::$fldsSeries);
                 if ($fld !== false) {
                     $colsSeries[$fld] = $col;
                 }
             } else {
-                // Правая половина (с товарами)
                 $fld = array_search($value, self::$fldsItems);
                 if ($fld !== false) {
                     $colsItems[$fld] = $col;
@@ -311,66 +320,52 @@ class Catalog_Prices_Import extends Catalog_Prices
             }
         }
 
-        // Названия поставщиков
+        MySQL::pingOrReconnect();
+
         $oSuppliers = new Catalog_Suppliers();
         $suppNames = $oSuppliers->getHash('id, name', '', 'name');
 
-        // Получаем серии и товары из таблицы XLS
         $series = [];
         $items = [];
         $matCols = [];
+        $seriesIdCol = $colsSeries[self::FLD_SERIES_ID] ?? null;
+        $itemIdCol = $colsItems[self::FLD_ITEMS_ID] ?? null;
 
         for ($row = 1; $row <= $highestRow; ++$row) {
             // Ищем серию в строке
-            $sId = intval($aSheet->getCell([$colsSeries[self::FLD_SERIES_ID], $row])->getValue());
+            $sId = $seriesIdCol ? intval($this->cellText($aSheet, $seriesIdCol, $row)) : 0;
             if ($sId) {
-                // Собираем данные о серии
                 $sInfo = [];
 
                 foreach ($colsSeries as $fld => $col) {
                     if ($fld === self::FLD_SERIES_CATEGORY) {
-                        // Категория не может изменяться через импорт прайса, пропускаем эту колонку
                         continue;
                     } elseif ($fld === self::FLD_SERIES_SUPPLIER) {
-                        // Определяем ID поставщика
-                        $val = $aSheet->getCell([$col, $row])->getValue();
-                        $val = !is_null($val) ? trim($val) : '';
+                        $val = $this->cellText($aSheet, $col, $row);
                         $suppId = array_search($val, $suppNames);
                         if ($suppId) {
                             $sInfo['supplier_id'] = $suppId;
                         }
                     } elseif ($fld === self::FLD_SERIES_EXTRA) {
-                        // Наценка
-                        $val = $aSheet->getCell([$col, $row])->getValue();
-                        $val = !is_null($val) ? abs(trim($val)) : '';
-                        $val = Catalog::percent2num($val, Catalog::PC_INCREASE);
-                        $sInfo['extra_charge'] = $val;
+                        $val = $this->cellNumber($aSheet, $col, $row);
+                        $sInfo['extra_charge'] = Catalog::percent2num($val, Catalog::PC_INCREASE);
                     } elseif ($fld === self::FLD_SERIES_DISCOUNT) {
-                        // Скидка, если она есть
-                        $val = $aSheet->getCell([$col, $row])->getValue();
-                        $val = !is_null($val) ? abs(trim($val)) : '';
-                        if ($val && $val < 99) {
-                            $val = Catalog::percent2num($val, Catalog::PC_DECREASE);
-                            $sInfo['discount'] = $val;
+                        $val = $this->cellNumber($aSheet, $col, $row);
+                        if ($val > 0 && $val < 99) {
+                            $sInfo['discount'] = Catalog::percent2num($val, Catalog::PC_DECREASE);
                         }
                     } else {
-                        // Простые текстовые поля - берём данные из ячейки "как есть"
-                        $val = $aSheet->getCell([$col, $row])->getValue();
-                        $sInfo[$fld] = !$val ? '' : $val;
+                        $sInfo[$fld] = $this->cellText($aSheet, $col, $row);
                     }
                 }
 
-                // Опции серии
-                if ($aSheet->getCell('B' . ($row + 1))->getValue() === 'Параметр'
-                    && $aSheet->getCell('C' . ($row + 1))->getValue() === 'Значение') {
+                if ($this->cellText($aSheet, 'B', $row + 1) === 'Параметр'
+                    && $this->cellText($aSheet, 'C', $row + 1) === 'Значение') {
                     $options = [];
                     $rowOffset = 2;
                     while (1) {
-                        $name = $aSheet->getCell('B' . ($row + $rowOffset))->getValue();
-                        $val = $aSheet->getCell('C' . ($row + $rowOffset))->getValue();
-
-                        $name = is_null($name) ? '' : $name;
-                        $val = is_null($val) ? '' : $val;
+                        $name = $this->cellText($aSheet, 'B', $row + $rowOffset);
+                        $val = $this->cellText($aSheet, 'C', $row + $rowOffset);
 
                         if ($name === '' && $val === '') {
                             break;
@@ -388,80 +383,51 @@ class Catalog_Prices_Import extends Catalog_Prices
                 $series[$sId] = $sInfo;
             }
 
-            // Ищем товар в строке
-            if ($itemsFirstCol === false) {
+            if ($itemIdCol === null) {
                 continue;
             }
 
-            $iId = intval($aSheet->getCell([$colsItems[self::FLD_ITEMS_ID], $row])->getValue());
+            $iId = intval($this->cellText($aSheet, $itemIdCol, $row));
 
             if ($iId) {
-                // Собираем данные о товаре
                 $iInfo = array();
                 foreach ($colsItems as $fld => $col) {
                     if ($fld === self::FLD_ITEMS_PRICES) {
-                        // Наценка
-                        $val = abs(trim($aSheet->getCell([$col, $row])->getCalculatedValue()));
-                        $val = Catalog::percent2num($val, Catalog::PC_INCREASE);
-                        $iInfo['extra_charge'] = $val;
+                        $val = $this->cellNumber($aSheet, $col, $row, true);
+                        $iInfo['extra_charge'] = Catalog::percent2num($val, Catalog::PC_INCREASE);
                     } elseif ($fld === self::FLD_ITEMS_DISCOUNT) {
-                        // Скидка
-                        $val = abs(trim($aSheet->getCell([$col, $row])->getCalculatedValue()));
+                        $val = $this->cellNumber($aSheet, $col, $row, true);
                         if ($val > 99) {
                             $val = 0;
                         }
-                        $val = Catalog::percent2num($val, Catalog::PC_DECREASE);
-                        $iInfo['discount'] = $val;
+                        $iInfo['discount'] = Catalog::percent2num($val, Catalog::PC_DECREASE);
                     } else {
-                        // Простые текстовые поля - берём данные из ячейки "как есть"
-                        $val = $aSheet->getCell([$col, $row])->getValue();
-                        $val = is_null($val) ? '' : trim($val);
-                        $iInfo[$fld] = $val;
+                        $iInfo[$fld] = $this->cellText($aSheet, $col, $row);
                     }
                 }
 
                 if (isset($colsItems[self::FLD_ITEMS_PRICES])) {
-                    // Цены на товар
                     $colIn = max($colsItems) + 1;
                     $colOut = $colIn + 1;
-                    $in = $aSheet->getCell([$colIn, $row])->getCalculatedValue();
-                    $in = is_null($in) || !trim($in) ? 0 : $in;
-                    $in = str_replace(',', '.', $in);
-                    $in = is_numeric($in) ? abs($in) : 0;
-                    $iInfo['price_in'] = $in;
+                    $iInfo['price_in'] = $this->cellNumber($aSheet, $colIn, $row, true);
+                    $iInfo['price_out'] = $this->cellNumber($aSheet, $colOut, $row, true);
 
-                    $out = $aSheet->getCell([$colOut, $row])->getCalculatedValue();
-                    $out = is_null($out) || !trim($out) ? 0 : $out;
-                    $out = str_replace(',', '.', $out);
-                    $out = is_numeric($out) ? abs($out) : 0;
-                    $iInfo['price_out'] = $out;
+                    $formatCode = (string)$aSheet->getStyle([$colIn, $row])->getNumberFormat()->getFormatCode();
+                    $iInfo['currency'] = strpos($formatCode, '$') !== false ? Catalog::USD : Catalog::RUB;
 
-                    $iInfo['currency'] = strpos(
-                        $aSheet->getStyle([$colIn, $row])->getNumberFormat()->getFormatCode(),
-                        '$'
-                    ) !== false ? Catalog::USD : Catalog::RUB;
-
-                    // Материалы товара и цены по ним
                     if (count($matCols)) {
                         $materials = array();
                         foreach ($matCols as $matId => $col) {
-                            $price = $aSheet->getCell([$col, $row])->getCalculatedValue();
-                            if ($price !== '' && !is_null($price)) {
-                                // Цена указана (хотя там, возможно, 0)
-                                $price = abs(str_replace(',', '.', $price));
-                                $currency = strpos(
-                                    $aSheet->getStyle([$col, $row])->getNumberFormat()->getFormatCode(),
-                                    '$'
-                                ) !== false ? Catalog::USD : Catalog::RUB;
-
-                                // Для дальнейшего сравнения очень важно:
-                                // 1) Ключи массива - это ID материалов
-                                // 2) Значения - это price и currency именно в таком порядке
-                                $materials[$matId] = [
-                                    'price' => $price,
-                                    'currency' => $currency
-                                ];
+                            $raw = $this->cellRaw($aSheet, $col, $row, true);
+                            if ($raw === '' || $raw === null) {
+                                continue;
                             }
+                            $price = $this->toNumber($raw);
+                            $matFormat = (string)$aSheet->getStyle([$col, $row])->getNumberFormat()->getFormatCode();
+                            $materials[$matId] = [
+                                'price' => $price,
+                                'currency' => strpos($matFormat, '$') !== false ? Catalog::USD : Catalog::RUB
+                            ];
                         }
 
                         $iInfo['materials'] = $materials;
@@ -469,31 +435,106 @@ class Catalog_Prices_Import extends Catalog_Prices
                 }
 
                 $items[$iId] = $iInfo;
-            } else {
-                // Ищем шапку над товарами, чтобы определить названия материалов, цены для которых указаны для всех последующих товаров (до новой шапки)
-                if ($aSheet->getCell([$colsItems[self::FLD_ITEMS_ID], $row])->getValue() === self::$fldsItems[self::FLD_ITEMS_ID]) {
+            } elseif ($this->cellText($aSheet, $itemIdCol, $row) === self::$fldsItems[self::FLD_ITEMS_ID]) {
+                $col = max($colsItems) + 3;
+                $matCols = [];
 
-                    $col = max($colsItems) + 3;
-                    $matCols = [];
-
-                    while (1) {
-                        $matId = $aSheet->getCell([$col, $row])->getValue();
-                        if ($matId === '' || is_null($matId)) {
-                            break;
-                        }
-
-                        $e = explode('(', trim($matId, ')'));
-                        $matId = intval(array_pop($e));
-                        if ($matId) {
-                            $matCols[$matId] = $col;
-                        }
-                        $col += 2;
+                while (1) {
+                    $matId = $this->cellText($aSheet, $col, $row);
+                    if ($matId === '') {
+                        break;
                     }
+
+                    $e = explode('(', rtrim($matId, ')'));
+                    $matId = intval(array_pop($e));
+                    if ($matId) {
+                        $matCols[$matId] = $col;
+                    }
+                    $col += 2;
                 }
             }
         }
 
+        $oPHPExcel->disconnectWorksheets();
+        unset($oPHPExcel, $aSheet);
+
         return array($series, $items);
+    }
+
+    protected function loadSpreadsheet(string $file)
+    {
+        $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($file);
+        if (method_exists($reader, 'setReadEmptyCells')) {
+            $reader->setReadEmptyCells(false);
+        }
+        return $reader->load($file);
+    }
+
+    protected function cellRaw($sheet, $col, $row, bool $calculated = false)
+    {
+        $cell = is_int($col)
+            ? $sheet->getCell([$col, $row])
+            : $sheet->getCell($col . $row);
+
+        if ($calculated) {
+            $old = $cell->getOldCalculatedValue();
+            $val = $cell->getValue();
+            if (is_string($val) && $val !== '' && $val[0] === '=') {
+                if ($old !== null && $old !== '') {
+                    return $old;
+                }
+                try {
+                    return $cell->getCalculatedValue();
+                } catch (\Throwable $e) {
+                    return $old;
+                }
+            }
+            return $val;
+        }
+
+        return $cell->getValue();
+    }
+
+    protected function cellText($sheet, $col, $row, bool $calculated = false): string
+    {
+        return $this->toText($this->cellRaw($sheet, $col, $row, $calculated));
+    }
+
+    protected function cellNumber($sheet, $col, $row, bool $calculated = false): float
+    {
+        return $this->toNumber($this->cellRaw($sheet, $col, $row, $calculated));
+    }
+
+    protected function toText($value): string
+    {
+        if ($value === null || $value === false) {
+            return '';
+        }
+        if (is_object($value)) {
+            if (method_exists($value, 'getPlainText')) {
+                return trim($value->getPlainText());
+            }
+            return trim((string)$value);
+        }
+        if (is_bool($value)) {
+            return $value ? '1' : '';
+        }
+        return trim((string)$value);
+    }
+
+    protected function toNumber($value): float
+    {
+        if (is_int($value) || is_float($value)) {
+            return abs((float)$value);
+        }
+        $text = $this->toText($value);
+        if ($text === '') {
+            return 0.0;
+        }
+        $text = str_replace(["\xc2\xa0", ' '], '', $text);
+        $text = str_replace(',', '.', $text);
+        $text = preg_replace('/[^0-9.\-]/', '', (string)$text);
+        return is_numeric($text) ? abs((float)$text) : 0.0;
     }
 
 
@@ -640,7 +681,8 @@ class Catalog_Prices_Import extends Catalog_Prices
 
         // Материалы для всех товаров
         $matsByItems = array();
-        if (count($items) && isset($items[array_shift(array_keys($items))]['materials'])) {
+        $firstItem = reset($items);
+        if (count($items) && is_array($firstItem) && isset($firstItem['materials'])) {
             $oItems2Materials = new Catalog_Items_2Materials();
             $tmp = $oItems2Materials->get(
                 '*',

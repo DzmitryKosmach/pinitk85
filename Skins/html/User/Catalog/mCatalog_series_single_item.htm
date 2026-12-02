@@ -961,6 +961,18 @@ $_showAllMatsLink = count($_topMatIds) > $_matsInRow;
                                 showTab(tabName);
                             }
 
+                            const optionsBlock = document.getElementById('options-block');
+                            if (optionsBlock) {
+                                const header = document.getElementById('top');
+                                const headerOffset = (header ? header.offsetHeight : 60) + 8;
+                                const top = optionsBlock.getBoundingClientRect().top
+                                    + (window.pageYOffset || document.documentElement.scrollTop)
+                                    - headerOffset;
+                                window.scrollTo({
+                                    top: Math.max(0, top),
+                                    behavior: 'smooth'
+                                });
+                            }
                         });
                     });
                 </script>

@@ -1,28 +1,29 @@
-<!-- Google Tag Manager + Yandex.Metrika counter
-     отложенная загрузка — логика не изменена -->
+<!-- Google tag (gtag.js) + Yandex.Metrika
+     отложенная загрузка -->
 <script type="text/javascript">
     (function () {
         function initCounters() {
             if (window.__countersStarted) return;
             window.__countersStarted = true;
 
-            // Google Tag Manager
-            (function (w, d, s, l, i) {
-                w[l] = w[l] || [];
-                w[l].push({
-                    'gtm.start': new Date().getTime(),
-                    event: 'gtm.js'
-                });
+            // Google tag (gtag.js) G-BJWMV8ERTG — очередь событий до загрузки скрипта
+            window.dataLayer = window.dataLayer || [];
+            window.gtag = window.gtag || function () { dataLayer.push(arguments); };
+            gtag('js', new Date());
+            gtag('config', 'G-BJWMV8ERTG');
 
-                var f = d.getElementsByTagName(s)[0],
-                    j = d.createElement(s),
-                    dl = l != 'dataLayer' ? '&l=' + l : '';
-
-                j.async = true;
-                j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl;
-                f.parentNode.insertBefore(j, f);
-            })(window, document, 'script', 'dataLayer', 'GTM-T4C3G3Z');
-
+            (function (d, id) {
+                var src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+                for (var i = 0; i < d.scripts.length; i++) {
+                    if (d.scripts[i].src && d.scripts[i].src.indexOf('gtag/js?id=' + id) !== -1) {
+                        return;
+                    }
+                }
+                var s = d.createElement('script');
+                s.async = true;
+                s.src = src;
+                d.head.appendChild(s);
+            })(document, 'G-BJWMV8ERTG');
 
             // Yandex.Metrika
             (function (m, e, t, r, i, k, a) {
@@ -46,10 +47,8 @@
 
             ym(19019251, 'init', {
                 webvisor: false,
-                trackHash: false,
+                trackHash: true,
                 clickmap: true,
-                referrer: document.referrer,
-                url: location.href,
                 accurateTrackBounce: true,
                 trackLinks: true
             });
@@ -68,16 +67,6 @@
         }
     })();
 </script>
-
-<!-- Google Tag Manager (noscript) -->
-<noscript>
-    <iframe
-        src="https://www.googletagmanager.com/ns.html?id=GTM-T4C3G3Z"
-        height="0"
-        width="0"
-        style="display:none;visibility:hidden">
-    </iframe>
-</noscript>
 
 <!-- Yandex.Metrika (noscript) -->
 <noscript>

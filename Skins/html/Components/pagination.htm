@@ -1,10 +1,19 @@
 <?php
-function addOrReplaceQueryParam($key, $value) {
-    $params = $_GET;
+if (!function_exists('paginationStripPathParams')) {
+    // p0, p1, p2... — куски ЧПУ-пути, они уже есть в REQUEST_URI
+    function paginationStripPathParams($params) {
+        foreach (array_keys($params) as $k) {
+            if (preg_match('/^p[0-9]+$/', $k)) {
+                unset($params[$k]);
+            }
+        }
+        return $params;
+    }
+}
 
-    // Удаляем лишний параметр p0, p1 (если он есть)
-    unset($params['p0']);
-    unset($params['p1']);
+if (!function_exists('addOrReplaceQueryParam')) {
+function addOrReplaceQueryParam($key, $value) {
+    $params = paginationStripPathParams($_GET);
 
     // Первая страница — канонический URL без ?page=1
     if ($key === 'page' && (int)$value === 1) {
@@ -21,12 +30,12 @@ function addOrReplaceQueryParam($key, $value) {
     $path = strtok($_SERVER['REQUEST_URI'] ?? '', '?');
     return $path !== false && $path !== '' ? $path : './';
 }
+}
 
+if (!function_exists('getCurrentPageUrl')) {
 // Функция для получения полного URL страницы
 function getCurrentPageUrl($page = null) {
-    $params = $_GET;
-    unset($params['p0']);
-    unset($params['p1']);
+    $params = paginationStripPathParams($_GET);
 
     if ($page !== null) {
         if ((int)$page === 1) {
@@ -41,6 +50,7 @@ function getCurrentPageUrl($page = null) {
     $query = http_build_query($params);
 
     return $baseUrl . ($query ? '?' . $query : '');
+}
 }
 ?>
 

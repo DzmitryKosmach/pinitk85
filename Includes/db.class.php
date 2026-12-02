@@ -224,8 +224,29 @@ class MySQL
 
     static function reset()
     {
-        self::m_close(self::$link);
-        //var_dump(self::$link);
+        if (self::$link) {
+            try {
+                @self::m_close(self::$link);
+            } catch (\Throwable $e) {
+            }
+        }
+        self::$link = null;
+        self::connect();
+    }
+
+    /**
+     * Переподключаемся, если соединение отвалилось (долгий импорт Excel, wait_timeout).
+     */
+    static function pingOrReconnect(): void
+    {
+        if (self::$link instanceof \mysqli) {
+            try {
+                if (@self::$link->ping()) {
+                    return;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
         self::$link = null;
         self::connect();
     }
@@ -458,25 +479,40 @@ class MySQL
      */
     protected static function m_query($query, $link_identifier = null)
     {
-        try {
-            if ($link_identifier) {
-                $result = mysqli_query($link_identifier, $query);
-            } else {
-                $result = mysqli_query($query);
+        $run = function ($link) use ($query) {
+            if ($link) {
+                return mysqli_query($link, $query);
             }
+            return mysqli_query($query);
+        };
+
+        try {
+            return $run($link_identifier);
         } catch (\Exception $e) {
+            if (self::isGoneAway($e)) {
+                try {
+                    self::$link = null;
+                    self::connect();
+                    return $run(self::$link);
+                } catch (\Exception $e2) {
+                    exit($e2->getMessage() . "<br>" . $query);
+                }
+            }
             exit($e->getMessage() . "<br>" . $query);
         }
+    }
 
-        return $result;
-
-        /*
-        if (Config::$db['lib'] == SQL_LIB_MYSQLi) {
-
-        } else {
-            return mysql_query($query, $link_identifier);
+    protected static function isGoneAway(\Throwable $e): bool
+    {
+        $code = (int)$e->getCode();
+        if ($code === 2006 || $code === 2013 || $code === 2003) {
+            return true;
         }
-        */
+        $msg = $e->getMessage();
+        return stripos($msg, 'gone away') !== false
+            || stripos($msg, 'Lost connection') !== false
+            || stripos($msg, 'не отвечает') !== false
+            || stripos($msg, 'server has gone') !== false;
     }
 
     /**

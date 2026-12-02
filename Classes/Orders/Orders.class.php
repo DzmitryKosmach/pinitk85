@@ -157,7 +157,7 @@ class Orders extends ExtDbList
     // Письмо администратору
     Email_Tpl::send(
       'order-to-admin',
-      Options::name('admin-order-email'),
+      'info@mebelioni.ru',
       array(
         'id' => $orderId,
         'userInfo' => $userInfo,

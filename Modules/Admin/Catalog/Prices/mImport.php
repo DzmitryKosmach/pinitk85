@@ -24,6 +24,7 @@ class mImport extends Admin
      */
     static function main(&$pageInf = array())
     {
+        Catalog_Prices_Export::prepareRuntime();
         $oImport = new Catalog_Prices_Import();
 
         if (intval($_GET['execute']) && $oImport->isDataLoaded()) {
@@ -62,7 +63,7 @@ class mImport extends Admin
      */
     static function check($initData)
     {
-        //return true;
+        Catalog_Prices_Export::prepareRuntime();
 
         // Проверяем формат файла
         $oImport = new Catalog_Prices_Import();
@@ -88,6 +89,7 @@ class mImport extends Admin
      */
     static function parse($initData, $newData)
     {
+        Catalog_Prices_Export::prepareRuntime();
         $oImport = new Catalog_Prices_Import();
         $oImport->loadData($_FILES['file']['tmp_name']);
 
@@ -101,6 +103,8 @@ class mImport extends Admin
      */
     static function import()
     {
+        Catalog_Prices_Export::prepareRuntime();
+        MySQL::pingOrReconnect();
         $oImport = new Catalog_Prices_Import();
         if ($oImport->saveData2DB()) {
             Pages::flash('Прайс успешно импортирован.', false, Url::a('admin-catalog-import'));

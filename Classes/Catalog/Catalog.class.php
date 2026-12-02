@@ -300,8 +300,8 @@ class Catalog
      */
     static function num2percent($num, $sense = self::PC_EXACTLY)
     {
-        $num = str_replace(',', '.', $num);
-        $pcnt = round(abs($num) * 100, self::MULTIPLERS_DECIMAL - 2);
+        $num = str_replace(',', '.', (string)$num);
+        $pcnt = round(abs((float)$num) * 100, self::MULTIPLERS_DECIMAL - 2);
         if ($sense == self::PC_INCREASE) {
             $pcnt -= 100;
         } elseif ($sense == self::PC_DECREASE) {
@@ -318,8 +318,8 @@ class Catalog
      */
     static function percent2num($pcnt, $sense = self::PC_EXACTLY)
     {
-        $pcnt = str_replace(',', '.', $pcnt);
-        $num = round(abs($pcnt) / 100, self::MULTIPLERS_DECIMAL);
+        $pcnt = str_replace(',', '.', (string)$pcnt);
+        $num = round(abs((float)$pcnt) / 100, self::MULTIPLERS_DECIMAL);
         if ($sense == self::PC_INCREASE) {
             $num += 1;
         } elseif ($sense == self::PC_DECREASE) {

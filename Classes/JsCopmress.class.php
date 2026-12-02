@@ -17,7 +17,7 @@ class JsCopmress
 	/**
 	 *
 	 */
-	const V = '?14';
+	const V = '?16';
 
     /** Базовый URL-префикс для локальной разработки (подпапка в htdocs) */
     static function getBasePath()
@@ -134,9 +134,9 @@ class JsCopmress
 			'slider-vertical'	=> array(
 				self::getBasePath() . '/Js/new/vertical-horisontal-slider.js'
 			),
-      'series-set-price.js'	=> array(
-        self::getBasePath() . '/Js/new/series-set-price.js'
-      )
+            'series-set-price' => array(
+                self::getBasePath() . '/Js/new/series-set-price.js'
+            ),
 
 		);
 	}
@@ -227,40 +227,33 @@ class JsCopmress
 	 */
 	protected static function makeMin($module)
 	{
-		$modules = self::getModules();
-		if (!isset($modules[$module])) return;
+        $modules = self::getModules();
 
-		$moduleJS = '';
-		foreach ($modules[$module] as $file) {
-			$moduleJS .= fgc(self::fsPath($file)) . "\n\n";
-		}
+        if (!isset($modules[$module])) {
+            return;
+        }
 
-		$ch = curl_init();
-		curl_setopt($ch, CURLOPT_URL, self::MIN_URL);
-		curl_setopt($ch, CURLOPT_HEADER, 0);
-		curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-		curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-		curl_setopt($ch, CURLOPT_POST, 1);
-		curl_setopt(
-			$ch,
-			CURLOPT_POSTFIELDS,
-			str_replace(
-				'%code%',
-				urlencode($moduleJS),
-				self::MIN_POST
-			)
-		);
-		$minCode = curl_exec($ch);
-		$curlErr = curl_error($ch);
-		curl_close($ch);
+        $moduleJS = '';
 
-		if (!is_string($minCode) || strlen($minCode) < 100) {
-			$minCode = $moduleJS;
-		}
+        foreach ($modules[$module] as $file) {
+            $path = self::fsPath($file);
 
-		file_put_contents(
-			self::fsPath(self::minFileName($module)),
-			$minCode
-		);
-	}
+            if (is_file($path)) {
+                $moduleJS .= file_get_contents($path) . "\n\n";
+            }
+        }
+
+        if (trim($moduleJS) === '') {
+            return;
+        }
+
+        $minFile = self::fsPath(self::minFileName($module));
+        $dir = dirname($minFile);
+
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        file_put_contents($minFile, $moduleJS);
+    }
 }
