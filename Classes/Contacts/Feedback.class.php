@@ -85,7 +85,7 @@ class Contacts_Feedback {
 
 		Email_Tpl::send(
 			'feedback',
-			Options::name('admin-feedback-email'),
+			'info@mebelioni.ru',
 			array(
 				'name'		=> $name,
 				'email'		=> $email,

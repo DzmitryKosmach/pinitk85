@@ -114,7 +114,7 @@ class mCallback
      */
     private static function isHoneypot(array $request): void
     {
-        if (isset($request['last_name']) && !empty($request['last_name'])) {
+        if (trim((string)($request['cb_hp'] ?? '')) !== '') {
             throw new \RuntimeException('Проверьте корректность данных.');
         }
     }

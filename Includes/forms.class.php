@@ -387,7 +387,14 @@ class Form {
 
 		$errors = array();
 
-		if(strpos($_SERVER['REQUEST_URI'], '/cart/step') === 0 || strpos($_SERVER['REQUEST_URI'], '/admin/') === 0) {
+		$uri = $_SERVER['REQUEST_URI'] ?? '';
+		// Корзина и заявка на звонок: у попапа нет виджета reCAPTCHA, письмо иначе не уходит.
+		// У заявки свои проверки: скрытое поле, пауза, referer, лимит по IP.
+		if(
+			strpos($uri, '/cart/step') === 0
+			|| strpos($uri, '/admin/') === 0
+			|| strpos($uri, '/contacts/callback') === 0
+		) {
 
 		} else {
 			$recaptcha = false;

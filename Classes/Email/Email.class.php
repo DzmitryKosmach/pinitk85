@@ -38,7 +38,10 @@ class Email
         array $attaches = array()
     ): array
     {
-        $fromEmail = !trim($fromEmail) ? 'noreply@mebelioni.ru' : trim($fromEmail);
+        $fromEmail = !trim($fromEmail) ? 'zakaz@mebelioni.ru' : trim($fromEmail);
+        if (!preg_match('/^[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}$/i', $fromEmail)) {
+            $fromEmail = 'zakaz@mebelioni.ru';
+        }
 
         // Шифруем имя отправителя
         $fromName = trim($fromName) ? '=?UTF-8?B?' . base64_encode(trim($fromName)) . '?=' : 'Mebelioni Client';
@@ -46,9 +49,14 @@ class Email
         // Шифруем тему письма
         $subject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 
-        $headers  = 'MIME-Version: 1.0' . "\r\n";
-        $headers .= 'Content-type: text/html; charset=UTF-8' . "\r\n";
-        $headers .= 'From: ' . $fromName . ' <' . $fromEmail . '>';
+        $domain = substr(strrchr($fromEmail, '@'), 1);
+        $headers  = 'Date: ' . date('r') . "\r\n";
+        $headers .= 'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $domain . ">\r\n";
+        $headers .= 'MIME-Version: 1.0' . "\r\n";
+        $headers .= 'Content-Type: text/html; charset=UTF-8' . "\r\n";
+        $headers .= 'Content-Transfer-Encoding: 8bit' . "\r\n";
+        $headers .= 'From: ' . $fromName . ' <' . $fromEmail . '>' . "\r\n";
+        $headers .= 'Reply-To: ' . $fromEmail;
 
         // Код, который идет ниже, некорректен для PHP 8 b хостинга.
         // Чтобы быстро закрыть отправку не читаемых писем, код упрощен.
@@ -128,9 +136,11 @@ class Email
             // Отправка через внешний SMTP-сервер
             $result = self::smpt('zakaz@mebelioni.ru', $fromEmail, $subject, $headers, $bodyHTML);
         } else {
-            // Стандартная отправка функцией mail()
+            // Стандартная отправка функцией mail().
+            // -f задаёт конверт отправителя. Без него хостинг подставляет чужой адрес,
+            // проверка SPF не сходится и письмо уходит в спам.
             foreach ($toEmail as $to) {
-                $result[] = mail($to, $subject, $bodyHTML, $headers);
+                $result[] = mail($to, $subject, $bodyHTML, $headers, '-f' . $fromEmail);
             }
         }
 
