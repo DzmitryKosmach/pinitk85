@@ -218,6 +218,16 @@ $photosUnified[] = [
     overflow-y: auto;
     overflow-x: hidden;
   }
+
+  /* Отключаем нативные жесты браузера (пинч-зум страницы, скролл) на картинке
+     галереи — иначе браузер зумит страницу одновременно с нашим зумом, и всё дрожит */
+  #gallery-main-img,
+  #gallery-image-container {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
 </style>
 
 
@@ -577,16 +587,19 @@ $photosUnified[] = [
       currentScale = (MIN_ZOOM + MAX_ZOOM) / 2;
       isZoomed = true;
 
-      expandContainer();
       applyTransform();
       updateZoomIndicator();
       updateInteractionTime();
 
       if (window.matchMedia('(hover: hover)').matches && !isTouchDevice()) {
+        // Десктоп: расширяем контейнер до натурального размера картинки
+        expandContainer();
         enableDesktopZoomMode();
         galleryImg.classList.remove('cursor-grab', 'cursor-grabbing', 'cursor-zoom-in');
         galleryImg.classList.add('cursor-zoom-out');
       } else {
+        // Мобильные: зум трансформацией вписанной картинки — без скачка
+        // лейаута к натуральному размеру посреди жеста
         setGrabCursor();
         // Показываем кнопку сброса зума на мобильных
         if (galleryResetZoom) {
@@ -618,15 +631,6 @@ $photosUnified[] = [
 
       // Останавливаем таймер автосброса
       clearTimeout(autoResetZoomTimer);
-    }
-
-    function toggleZoom() {
-      updateInteractionTime();
-      if (isZoomed) {
-        resetZoom();
-      } else {
-        zoomToDefault();
-      }
     }
 
     function toggleZoom() {
@@ -681,13 +685,13 @@ $photosUnified[] = [
     }
 
     function resetContainer() {
+      // Снимаем всё, что добавил expandContainer (в базовом состоянии этих классов нет)
       galleryImageContainer.classList.remove(
-        'lg:max-w-[calc(95vw-2rem)]', 'max-w-[95vw]',
+        'lg:max-w-[calc(95vw-6rem)]', 'lg:max-w-[calc(95vw-2rem)]', 'max-w-[95vw]',
         'max-h-[calc(85vh-2rem)]', 'max-h-[90vh]',
         'overflow-auto', 'mb-20'
       );
 
-      galleryImageContainer.classList.add('max-w-full', 'max-h-[calc(90vh-4rem)]', 'lg:max-h-[90vh]', 'mb-2', 'lg:mb-0');
       galleryImg.classList.remove('max-w-none', 'max-h-none');
       galleryImg.classList.add('max-w-full', 'max-h-[calc(90vh-2rem)]', 'lg:max-h-[90vh]');
     }
@@ -827,6 +831,9 @@ $photosUnified[] = [
     galleryImg.addEventListener('touchstart', (e) => {
       if (!isZoomed || e.touches.length !== 1) return;
       e.preventDefault();
+      // Отключаем CSS-переход на время перетаскивания, иначе картинка
+      // догоняет палец с 300мс задержкой и дрожит
+      galleryImg.style.transition = 'none';
       isDragging = true;
       startX = e.touches[0].clientX - translateX;
       startY = e.touches[0].clientY - translateY;
@@ -860,7 +867,8 @@ $photosUnified[] = [
     }, { passive: true });
 
     function drag(e) {
-      if (!isDragging || !isZoomed) return;
+      // Не мешаем pinch-жесту и реагируем только на одиночное касание
+      if (!isDragging || !isZoomed || pinch || e.touches.length !== 1) return;
 
       e.preventDefault();
 
@@ -868,13 +876,11 @@ $photosUnified[] = [
       const dx = touch.clientX - startX;
       const dy = touch.clientY - startY;
 
-      const rect = galleryImageContainer.getBoundingClientRect();
+      const cRect = galleryImageContainer.getBoundingClientRect();
+      const imgRect = galleryImg.getBoundingClientRect(); // размер уже с учётом scale
 
-      const scaledWidth = galleryImg.naturalWidth * currentScale;
-      const scaledHeight = galleryImg.naturalHeight * currentScale;
-
-      const maxX = Math.max(0, (scaledWidth - rect.width) / 2);
-      const maxY = Math.max(0, (scaledHeight - rect.height) / 2);
+      const maxX = Math.max(0, (imgRect.width - cRect.width) / 2);
+      const maxY = Math.max(0, (imgRect.height - cRect.height) / 2);
 
       translateX = Math.max(-maxX, Math.min(maxX, dx));
       translateY = Math.max(-maxY, Math.min(maxY, dy));
@@ -883,11 +889,18 @@ $photosUnified[] = [
     }
 
 
-    function endDrag() {
-      if (!isDragging) return;
+    // Полностью останавливаем перетаскивание (в т.ч. при начале pinch-жеста)
+    function cancelDrag() {
       isDragging = false;
       document.removeEventListener('touchmove', drag);
       document.removeEventListener('touchend', endDrag);
+    }
+
+    function endDrag() {
+      if (!isDragging) return;
+      cancelDrag();
+      // Возвращаем CSS-переходы после перетаскивания
+      galleryImg.style.transition = '';
       resetCursor();
       updateInteractionTime();
       startAutoResetTimer();
@@ -902,37 +915,139 @@ $photosUnified[] = [
       updateInteractionTime();
     }, { passive: false });
 
-    // === Жесты (масштабирование) на мобильных ===
-    let initialDistance = 0;
-    let initialScale = 1;
+    // === Жесты (масштабирование пальцами) на мобильных ===
+    // Состояние активного pinch-жеста. Все расчёты идут от начальных значений
+    // (а не инкрементально) — нет накопления ошибки, картинка не «дребезжит».
+    let pinch = null;
+
+    function pinchStart(e) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+
+      // Центр картинки без учёта трансформации:
+      // центр текущего rect = центр лейаута + translate (scale центр не смещает)
+      const rect = galleryImg.getBoundingClientRect();
+
+      const center = {
+        x: rect.left + rect.width / 2 - translateX,
+        y: rect.top + rect.height / 2 - translateY
+      };
+
+      pinch = {
+        dist0: getDistance(t1, t2),
+        scale0: currentScale,
+        translate0: { x: translateX, y: translateY },
+        mid0: {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2
+        },
+        center: center
+      };
+
+      // Точка картинки (в координатах лейаута), которая в начале жеста находится
+      // под серединой пальцев: p0 = O + (m0 - O - t1) / s1.
+      // Весь жест держим за неё — тогда зум не «уезжает» от пальцев
+      pinch.anchor = {
+        x: center.x + (pinch.mid0.x - center.x - pinch.translate0.x) / pinch.scale0,
+        y: center.y + (pinch.mid0.y - center.y - pinch.translate0.y) / pinch.scale0
+      };
+
+      // На время жеста отключаем CSS-переходы, иначе картинка догоняет пальцы
+      // с задержкой и дрожит
+      galleryImg.style.transition = 'none';
+      galleryImageContainer.style.transition = 'none';
+
+      // Второй палец отменяет перетаскивание одним пальцем
+      cancelDrag();
+
+      updateInteractionTime();
+    }
+
+    function pinchMove(e) {
+      if (!pinch) return;
+
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+
+      const ratio = getDistance(t1, t2) / pinch.dist0;
+      // При уменьшении пальцами разрешаем дойти до 100% — так можно вернуться
+      // к обычному размеру, не отрывая пальцы
+      const newScale = Math.max(1, Math.min(MAX_ZOOM, pinch.scale0 * ratio));
+      const mid = {
+        x: (t1.clientX + t2.clientX) / 2,
+        y: (t1.clientY + t2.clientY) / 2
+      };
+
+      // Зум вокруг точки, схваченной пальцами + панорамирование сдвигом пальцев:
+      // контент под серединой пальцев остаётся под ними на протяжении всего жеста
+      const tx = pinch.translate0.x +
+        (mid.x - pinch.mid0.x) +
+        (pinch.scale0 - newScale) * (pinch.anchor.x - pinch.center.x);
+      const ty = pinch.translate0.y +
+        (mid.y - pinch.mid0.y) +
+        (pinch.scale0 - newScale) * (pinch.anchor.y - pinch.center.y);
+
+      currentScale = newScale;
+      isZoomed = true;
+
+      // Не даём картинке выехать за границы контейнера
+      const imgRect = galleryImg.getBoundingClientRect(); // размер уже с учётом scale
+      const cRect = galleryImageContainer.getBoundingClientRect();
+      const maxX = Math.max(0, (imgRect.width - cRect.width) / 2);
+      const maxY = Math.max(0, (imgRect.height - cRect.height) / 2);
+      translateX = Math.max(-maxX, Math.min(maxX, tx));
+      translateY = Math.max(-maxY, Math.min(maxY, ty));
+
+      applyTransform();
+      updateZoomIndicator();
+      setGrabCursor();
+      updateInteractionTime();
+    }
+
+    function pinchEnd(e) {
+      if (!pinch || e.touches.length >= 2) return; // жест ещё продолжается (было 3 пальца)
+      const scale = currentScale;
+      pinch = null;
+
+      // Возвращаем CSS-переходы — сброс размера станет плавным
+      galleryImg.style.transition = '';
+      galleryImageContainer.style.transition = '';
+
+      // Если пальцами уменьшили почти до обычного размера — сбрасываем зум целиком
+      if (scale < MIN_ZOOM) {
+        resetZoom();
+        return;
+      }
+
+      startAutoResetTimer();
+
+      // Оставшимся пальцем можно продолжить перетаскивание
+      if (e.touches.length === 1 && isZoomed) {
+        const t = e.touches[0];
+        isDragging = true;
+        startX = t.clientX - translateX;
+        startY = t.clientY - translateY;
+        document.addEventListener('touchmove', drag);
+        document.addEventListener('touchend', endDrag);
+      }
+    }
 
     galleryImageContainer.addEventListener('touchstart', (e) => {
       if (e.touches.length === 2) {
         e.preventDefault();
-        initialDistance = getDistance(e.touches[0], e.touches[1]);
-        initialScale = currentScale;
-        updateInteractionTime();
+        pinchStart(e);
       }
-    });
+    }, { passive: false });
 
     galleryImageContainer.addEventListener('touchmove', (e) => {
       if (e.touches.length === 2) {
         e.preventDefault();
-        const currentDistance = getDistance(e.touches[0], e.touches[1]);
-        const scaleFactor = currentDistance / initialDistance;
-        const newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, initialScale * scaleFactor));
-        if (newScale !== currentScale) {
-          currentScale = newScale;
-          isZoomed = true;
-          expandContainer();
-          applyTransform();
-          updateZoomIndicator();
-          setGrabCursor();
-          updateInteractionTime();
-          startAutoResetTimer();
-        }
+        pinchMove(e);
       }
-    });
+    }, { passive: false });
+
+    galleryImageContainer.addEventListener('touchend', pinchEnd);
+    galleryImageContainer.addEventListener('touchcancel', pinchEnd);
 
     function getDistance(touch1, touch2) {
       const dx = touch1.clientX - touch2.clientX;
@@ -992,8 +1107,22 @@ $photosUnified[] = [
 
       if (!mainImage || !bigImage || isNaN(index)) return;
 
+      // Мобильный вариант основного изображения: если основной <img> обёрнут
+      // в <picture> с <source media=...>, при смене фото нужно обновлять
+      // и srcset этого <source>, иначе на мобильных останется старое фото
+      const mobSource = mainImage.closest('picture')
+        ? mainImage.closest('picture').querySelector('source[media]')
+        : null;
+      let mobImage = '';
+      if (mobSource) {
+        const mobSize = (mobSource.getAttribute('srcset') || '').match(/_\d+x\d+_/);
+        if (mobSize) {
+          mobImage = bigImage.replace('_0x0_', mobSize[0]);
+        }
+      }
+
       const currentSrc = mainImage.currentSrc || mainImage.src || '';
-      if (imagePathMatches(currentSrc, bigImage)) {
+      if (imagePathMatches(currentSrc, bigImage) || (mobImage && imagePathMatches(currentSrc, mobImage))) {
         document.querySelectorAll('.slider-track img').forEach(img => {
           img.style.borderColor = '';
         });
@@ -1017,19 +1146,26 @@ $photosUnified[] = [
         infoDots.classList.toggle('hidden', index !== 0);
       }
 
+      // Предзагружаем тот вариант, который реально показывается на текущем вьюпорте
+      const displayImage = (mobImage && mobSource && window.matchMedia(mobSource.media).matches)
+        ? mobImage
+        : bigImage;
+
       // Загружаем изображение
       const tempImg = new Image();
       tempImg.onload = () => {
         mainImage.src = bigImage; // только после успешной загрузки
+        if (mobSource && mobImage) mobSource.srcset = mobImage; // синхронизируем мобильный <source>
         mainImage.alt = alt;
         requestAnimationFrame(refreshSlider);
       };
       tempImg.onerror = () => {
         mainImage.src = bigImage;
+        if (mobSource && mobImage) mobSource.srcset = mobImage;
         mainImage.alt = alt;
         requestAnimationFrame(refreshSlider);
       };
-      tempImg.src = bigImage; // запуск загрузки
+      tempImg.src = displayImage; // запуск загрузки
     }
     // Compatibility: some templates can still call changeMainImage inline.
     window.changeMainImage = changeMainImage;
@@ -1077,7 +1213,8 @@ $photosUnified[] = [
 
       // === Десктопный режим (>=1024px) ===
       const mainBox = document.getElementById('mainImageContainer');
-      const mainImageEl = document.querySelector('#mainImageContainer > img');
+      // Основной <img> может быть обёрнут в <picture> — ищем без прямого потомка
+      const mainImageEl = document.querySelector('#mainImageContainer img');
       if (!mainBox || !mainImageEl) return;
 
       // Высота колонки миниатюр должна совпасть с блоком фото с первого кадра, иначе .slider-track
