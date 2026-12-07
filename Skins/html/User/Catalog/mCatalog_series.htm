@@ -2,6 +2,10 @@
 $_c_lcp_w = 578;
 $_c_lcp_h = 409;
 
+// Размер основного изображения для мобильных (файлы вида 10024_442x350_0.webp)
+$_c_lcp_m_w = 442;
+$_c_lcp_m_h = 350;
+
 $_productRowMinH = (int)($pageInf['perf_product_row_min_h'] ?? 480);
 $_infoMinH = (int)($pageInf['perf_info_min_h'] ?? 480);
 $_optsContentMinH = (int)($pageInf['perf_opts_content_min_h'] ?? 200);
@@ -307,18 +311,23 @@ $_seriesDefaultTab = count($options) ? 'options' : (!empty(trim($seriesInf['text
                                 </div>
                                 <?php endif; ?>
 
-                                <img
-                                    src="<?php echo Catalog::photoUrl(Catalog_Series_Photos::$imagePath, $p['id'], $_c_lcp_w, $_c_lcp_h, 0, $p['_img_ext']); ?>"
-                                    alt="<?php echo hsch($p['alt'] ? $p['alt'] : $catInf['name'] . ' ' . $seriesInf['name']); ?>"
-                                    title="<?php echo hsch($p['alt'] ? $p['alt'] : $catInf['name'] . ' ' . $seriesInf['name']); ?>"
-                                    width="578"
-                                    height="409"
-                                    loading="eager"
-                                    fetchpriority="high"
-                                    class="w-full h-full rounded-xl object-cover cursor-zoom-in"
-                                    id="main-product-image"
-                                    itemprop="image"
-                                />
+                                <picture>
+                                    <!-- Мобильные (<=480px): уменьшенный файл вида 10024_442x350_0.webp -->
+                                    <source media="(max-width: 480px)"
+                                            srcset="<?php echo Catalog::photoUrl(Catalog_Series_Photos::$imagePath, $p['id'], $_c_lcp_m_w, $_c_lcp_m_h, 0, $p['_img_ext']); ?>" />
+                                    <img
+                                        src="<?php echo Catalog::photoUrl(Catalog_Series_Photos::$imagePath, $p['id'], $_c_lcp_w, $_c_lcp_h, 0, $p['_img_ext']); ?>"
+                                        alt="<?php echo hsch($p['alt'] ? $p['alt'] : $catInf['name'] . ' ' . $seriesInf['name']); ?>"
+                                        title="<?php echo hsch($p['alt'] ? $p['alt'] : $catInf['name'] . ' ' . $seriesInf['name']); ?>"
+                                        width="578"
+                                        height="409"
+                                        loading="eager"
+                                        fetchpriority="high"
+                                        class="w-full h-full rounded-xl object-cover cursor-zoom-in"
+                                        id="main-product-image"
+                                        itemprop="image"
+                                    />
+                                </picture>
 
                                 <!-- Точки на изображении с информацией-->
                                 <?php if(count($seriesSet)) { ?>
